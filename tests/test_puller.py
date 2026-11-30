@@ -159,3 +159,136 @@ apps:
     assert doc.raw["defaults"]["ui"]["firstDayOfWeek"] == 1
     assert "firstDayOfWeek" not in doc.raw["apps"]["sonarr"]["config"]["ui"]
     assert doc.raw["apps"]["sonarr"]["config"]["ui"]["theme"] == "dark"
+
+
+@respx.mock
+def test_pull_keeps_secret_placeholders(tmp_path: Path) -> None:
+    path = tmp_path / "arr.yaml"
+    path.write_text(
+        """
+version: 1
+apps:
+  lidarr:
+    connection:
+      url: http://lidarr
+      api_key: test
+    config:
+      host:
+        port: 8686
+        password: ${LIDARR_PASSWORD}
+    resources:
+      notification:
+      - name: ntfy
+        implementation: Ntfy
+        fields:
+          serverUrl: http://ntfy:2586
+          accessToken: ${NTFY_TOKEN}
+          topics:
+          - alerts
+"""
+    )
+    respx.get("http://lidarr/api/v1/system/status").mock(
+        return_value=httpx.Response(200, json={"version": "3.1.6"})
+    )
+    respx.get("http://lidarr/api/v1/config/host").mock(
+        return_value=httpx.Response(
+            200, json={"id": 1, "port": 8686, "password": "********", "apiKey": "live"}
+        )
+    )
+    respx.get("http://lidarr/api/v1/notification").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "id": 1,
+                    "name": "ntfy",
+                    "implementation": "Ntfy",
+                    "fields": [
+                        {"name": "serverUrl", "value": "http://ntfy:2586"},
+                        {"name": "accessToken", "value": "********"},
+                        {"name": "topics", "value": ["alerts"]},
+                    ],
+                },
+                {
+                    "id": 2,
+                    "name": "other",
+                    "implementation": "Ntfy",
+                    "fields": [{"name": "accessToken", "value": "********"}],
+                },
+            ],
+        )
+    )
+    doc = Document.load(path)
+    Puller(doc, only="lidarr.host,lidarr.notification").pull()
+    doc.save(path)
+    text = path.read_text()
+    assert "password: ${LIDARR_PASSWORD}" in text
+    assert "accessToken: ${NTFY_TOKEN}" in text
+    assert text.count("accessToken") == 1
+    assert "apiKey" not in text
+    assert "********" not in text
+
+
+@respx.mock
+def test_pull_keeps_bazarr_secret_placeholders(tmp_path: Path) -> None:
+    path = tmp_path / "arr.yaml"
+    path.write_text(
+        """
+version: 1
+apps:
+  bazarr:
+    connection:
+      url: http://bazarr
+      api_key: test
+    config:
+      opensubtitlescom:
+        username: luca
+        password: ${OPENSUBTITLES_PASSWORD}
+"""
+    )
+    respx.get("http://bazarr/api/system/status").mock(
+        return_value=httpx.Response(200, json={"bazarr_version": "1.6.2"})
+    )
+    respx.get("http://bazarr/api/system/settings").mock(
+        return_value=httpx.Response(
+            200,
+            json={"opensubtitlescom": {"username": "luca", "password": "live-secret"}},
+        )
+    )
+    doc = Document.load(path)
+    Puller(doc).pull()
+    doc.save(path)
+    text = path.read_text()
+    assert "password: ${OPENSUBTITLES_PASSWORD}" in text
+    assert "live-secret" not in text
+
+
+@respx.mock
+def test_pull_skips_last_info_sync(tmp_path: Path) -> None:
+    path = tmp_path / "arr.yaml"
+    path.write_text(
+        """
+version: 1
+apps:
+  radarr:
+    connection:
+      url: http://radarr
+      api_key: test
+    resources: {}
+"""
+    )
+    respx.get("http://radarr/api/v3/system/status").mock(
+        return_value=httpx.Response(200, json={"version": "7.0.3"})
+    )
+    respx.get("http://radarr/api/v3/importlist").mock(
+        return_value=httpx.Response(
+            200,
+            json=[{"id": 1, "name": "List", "lastInfoSync": "2026-11-30T09:56:34Z"}],
+        )
+    )
+    doc = Document.load(path)
+    Puller(doc, only="radarr.importlist").pull()
+    doc.save(path)
+    text = path.read_text()
+    assert "name: List" in text
+    assert "lastInfoSync" not in text

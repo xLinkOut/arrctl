@@ -297,7 +297,7 @@ A one-shot service is enough:
 ```yaml
 services:
   arrctl:
-    image: ghcr.io/xlinkout/arrctl:0.1.8
+    image: ghcr.io/xlinkout/arrctl:v0.1.9
     profiles: ["setup"]
     networks: [media]
     depends_on:

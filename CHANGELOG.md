@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.9
+
+- `pull` keeps the values already in the YAML file for secrets it does not
+  write (for example `${NTFY_TOKEN}` placeholders in resource `fields`, config
+  and Bazarr settings). Before, a pull removed them and the next `apply` no
+  longer managed those secrets.
+- Skip the volatile `lastInfoSync` field of import lists during `pull`.
+- Document the container image tag with its `v` prefix (`ghcr.io/xlinkout/arrctl:v0.1.9`).
+
 ## 0.1.8
 
 - Treat the API's `********` masked secret values as unchanged, avoiding

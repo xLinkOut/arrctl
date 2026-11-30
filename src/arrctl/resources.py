@@ -46,6 +46,7 @@ READ_ONLY_FIELDS = {
     "freeSpace",
     "accessible",
     "unmappedFolders",
+    "lastInfoSync",
 }
 
 # Fields that are output-only or instance-specific. They are removed by `pull`.
